@@ -83,10 +83,12 @@ async fn main() {
         }
 
         stock.total_price = stock.sum_qty as f64 * stock.today_unit_price;
-        // Volume can increase or decrease
-        let vol_delta = (rand::random::<i64>() % 10000000) as i64 - 5000000;
-        if stock.volume as i64 + vol_delta > 0 {
-            stock.volume = (stock.volume as i64 + vol_delta) as i64;
+        // Percentage-based delta (±2%, mean 0) — preserves per-stock volume scale
+        let vol_pct = (rand::random::<f64>() * 0.04) - 0.02;
+        let vol_delta = (stock.volume as f64 * vol_pct) as i64;
+        let vol_delta = if vol_delta == 0 { 1 } else { vol_delta };
+        if stock.volume + vol_delta > 0 {
+            stock.volume += vol_delta;
         }
         stock.event_timestamp = SystemTime::now()
             .duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as i64;

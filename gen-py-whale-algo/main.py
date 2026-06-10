@@ -73,7 +73,9 @@ def main():
             if stock.get('intraday_low', target_low) < target_low:
                 stock['intraday_low'] = target_low
 
-        stock['volume'] = random.randint(10000000, 25000000)
+        # Percentage-based volume impact (±30%) — preserves per-stock scale
+        vol_impact = random.uniform(-0.3, 0.3)
+        stock['volume'] = max(100, int(stock.get('volume', 100000) * (1.0 + vol_impact)))
         stock['event_timestamp'] = int(time.time() * 1000)
 
         # Write back so next whale trade builds on current state, not bootstrap

@@ -81,7 +81,8 @@ async function run() {
           s.intraday_low = targetLow;
         }
       }
-      s.volume = Math.floor(Math.random() * 5000000) + 1000000;
+      // Preserve per-stock volume scale — Node bursts affect price, not volume
+      s.volume = portfolio[i].volume;
       s.event_timestamp = Date.now();
 
       // Write back only H/L so the band evolves correctly across bursts.

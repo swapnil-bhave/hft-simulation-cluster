@@ -16,12 +16,13 @@
 using json = nlohmann::json;
 
 const int PORT = 9999;
-const int START_ROW = 3;
+const int START_ROW = 4;  // row 1: title, row 2: col header, row 3: separator, row 4+: data
 
 struct StockPrevious {
     double total_price;
     double cagr;
     double today_unit_price;
+    double dath;
     double intraday_high;
     double intraday_low;
     long long volume;
@@ -59,60 +60,44 @@ long long safe_get_long_flexible(const json& j, const std::string& snake_key, co
 
 std::string format_portfolio_row(const StockPortfolioFrame& s) {
     char buffer[512];
+    double dath = (s.ath > 0.0) ? ((s.ath - s.today_unit_price) / s.ath * 100.0) : 0.0;
     snprintf(buffer, sizeof(buffer),
-             "%-11.11s | Tot:$%11.2f | CAGR:%6.1f%% | Price:$%9.2f | H:$%9.2f | L:$%9.2f | Vol:%12lld",
-             s.ticker, s.total_price, s.cagr, s.today_unit_price, s.intraday_high, s.intraday_low, s.volume);
+             "%-11.11s | %11.2f | %6.1f%% | %9.2f | %7.2f%% | %9.2f | %9.2f | %12lld",
+             s.ticker, s.total_price, s.cagr, s.today_unit_price, dath,
+             s.intraday_high, s.intraday_low, s.volume);
     return std::string(buffer);
 }
 
 std::string format_portfolio_row_with_colors(const StockPortfolioFrame& s, const StockPrevious& prev) {
-    std::string result = format_portfolio_row(s);
-    std::string GREEN = "\033[1;32m";
-    std::string RED = "\033[1;31m";
-    std::string RESET = "\033[0m";
+    const std::string G = "\033[1;32m", R = "\033[1;31m", X = "\033[0m";
 
-    // Replace numeric values with colored versions if changed
-    // Buffers are 16 bytes; format widths match format_portfolio_row() exactly so strlen() replace is correct
-    char tot_buf[16], cagr_buf[16], price_buf[16], high_buf[16], low_buf[16], vol_buf[16];
-    snprintf(tot_buf,   sizeof(tot_buf),   "%11.2f", s.total_price);
-    snprintf(cagr_buf,  sizeof(cagr_buf),   "%6.1f", s.cagr);
-    snprintf(price_buf, sizeof(price_buf),  "%9.2f", s.today_unit_price);
-    snprintf(high_buf,  sizeof(high_buf),   "%9.2f", s.intraday_high);
-    snprintf(low_buf,   sizeof(low_buf),    "%9.2f", s.intraday_low);
-    snprintf(vol_buf,   sizeof(vol_buf),   "%12lld", s.volume);
+    double curr_dath = (s.ath > 0.0) ? ((s.ath - s.today_unit_price) / s.ath * 100.0) : 0.0;
 
-    // Use strlen to get actual formatted width — values wider than the minimum pad (e.g. 15356.16 = 8 chars vs %7.2f min 7) must replace the correct number of chars
-    if (s.total_price != prev.total_price) {
-        size_t pos = result.find("Tot:$") + 5;
-        result.replace(pos, strlen(tot_buf), (s.total_price > prev.total_price ? GREEN : RED) + std::string(tot_buf) + RESET);
-    }
+    auto col = [&](double cur, double prv, const char* fmt) -> std::string {
+        char buf[32]; snprintf(buf, sizeof(buf), fmt, cur);
+        if (cur == prv) return std::string(buf);
+        return (cur > prv ? G : R) + buf + X;
+    };
 
-    if (s.cagr != prev.cagr) {
-        size_t pos = result.find("CAGR:") + 5;
-        result.replace(pos, strlen(cagr_buf), (s.cagr > prev.cagr ? GREEN : RED) + std::string(cagr_buf) + RESET);
-    }
+    char ticker_buf[16], dath_buf[16], vol_buf[16];
+    snprintf(ticker_buf, sizeof(ticker_buf), "%-11.11s", s.ticker);
+    snprintf(dath_buf,   sizeof(dath_buf),   "%7.2f",    curr_dath);
+    snprintf(vol_buf,    sizeof(vol_buf),    "%12lld",   s.volume);
 
-    if (s.today_unit_price != prev.today_unit_price) {
-        size_t pos = result.find("Price:$") + 7;
-        result.replace(pos, strlen(price_buf), (s.today_unit_price > prev.today_unit_price ? GREEN : RED) + std::string(price_buf) + RESET);
-    }
+    // dATH: GREEN when shrinking (recovering toward ATH), RED when growing (falling away)
+    std::string dath_col = (curr_dath == prev.dath) ? std::string(dath_buf)
+                         : (curr_dath < prev.dath ? G : R) + dath_buf + X;
+    std::string vol_col  = (s.volume == prev.volume) ? std::string(vol_buf)
+                         : (s.volume > prev.volume ? G : R) + vol_buf + X;
 
-    if (s.intraday_high != prev.intraday_high) {
-        size_t pos = result.find("| H:$") + 5;
-        result.replace(pos, strlen(high_buf), (s.intraday_high > prev.intraday_high ? GREEN : RED) + std::string(high_buf) + RESET);
-    }
-
-    if (s.intraday_low != prev.intraday_low) {
-        size_t pos = result.find("| L:$") + 5;
-        result.replace(pos, strlen(low_buf), (s.intraday_low > prev.intraday_low ? GREEN : RED) + std::string(low_buf) + RESET);
-    }
-
-    if (s.volume != prev.volume) {
-        size_t pos = result.find("| Vol:") + 6;
-        result.replace(pos, strlen(vol_buf), (s.volume > prev.volume ? GREEN : RED) + std::string(vol_buf) + RESET);
-    }
-
-    return result;
+    return std::string(ticker_buf)
+         + " | " + col(s.total_price,      prev.total_price,      "%11.2f")
+         + " | " + col(s.cagr,             prev.cagr,             "%6.1f") + "%"
+         + " | " + col(s.today_unit_price, prev.today_unit_price, "%9.2f")
+         + " | " + dath_col + "%"
+         + " | " + col(s.intraday_high,    prev.intraday_high,    "%9.2f")
+         + " | " + col(s.intraday_low,     prev.intraday_low,     "%9.2f")
+         + " | " + vol_col;
 }
 
 void process_and_diff_tick(const MarketTickEvent& tick) {
@@ -138,7 +123,7 @@ void process_and_diff_tick(const MarketTickEvent& tick) {
                 // Send cursor jump to start of row and the entire colored line
                 // \033[K clears to end of line to prevent old digits from showing
                 std::string cursor_home = "\033[" + std::to_string(screen_row) + ";1H";
-                send_to_terminal(cursor_home + new_colored_row + "\033[K\n");
+                send_to_terminal(cursor_home + new_colored_row + "\033[K");
 
                 g_portfolio[i].cached_rendered_string = new_clean_row;
 
@@ -146,6 +131,9 @@ void process_and_diff_tick(const MarketTickEvent& tick) {
                 g_prev_values[i].total_price = tick.total_price;
                 g_prev_values[i].cagr = tick.cagr;
                 g_prev_values[i].today_unit_price = tick.today_unit_price;
+                g_prev_values[i].dath = (g_portfolio[i].ath > 0.0)
+                    ? ((g_portfolio[i].ath - tick.today_unit_price) / g_portfolio[i].ath * 100.0)
+                    : 0.0;
                 g_prev_values[i].intraday_high = tick.intraday_high;
                 g_prev_values[i].intraday_low = tick.intraday_low;
                 g_prev_values[i].volume = tick.volume;
@@ -263,7 +251,8 @@ int main() {
             row.volume = safe_get_long_flexible(item, "volume", "Volume");
             if (row.volume == 0) row.volume = 12500000;
             
-            StockPrevious prev{row.total_price, row.cagr, row.today_unit_price, row.intraday_high, row.intraday_low, row.volume};
+            double dath_init = (row.ath > 0.0) ? ((row.ath - row.today_unit_price) / row.ath * 100.0) : 0.0;
+            StockPrevious prev{row.total_price, row.cagr, row.today_unit_price, dath_init, row.intraday_high, row.intraday_low, row.volume};
             row.cached_rendered_string = format_portfolio_row_with_colors(row, prev);
             g_portfolio.push_back(row);
             g_prev_values.push_back(prev);
@@ -293,11 +282,31 @@ int main() {
         g_client_socket = accept(server_fd, nullptr, nullptr);
         if (g_client_socket < 0) continue;
 
-        send_to_terminal("\033[2J\033[1;1H=== HIGH-FREQUENCY DELTA-RENDER PORTFOLIO STREAM SYSTEM ===\n");
-        send_to_terminal("------------------------------------------------------------------------------------\n");
+        // Hide cursor for the duration of this session — prevents blinking block in data cells
+        send_to_terminal("\033[?25l");
+
+        // Row 1: title
+        send_to_terminal("\033[2J\033[1;1H=== HIGH-FREQUENCY DELTA-RENDER PORTFOLIO STREAM SYSTEM ===");
+
+        // Row 2: column header
+        // ₹ is 3 UTF-8 bytes but 1 display char — hardcoded string avoids snprintf byte-count mismatch
+        // Field widths: TICKER(11) Portfolio₹(11) CAGR%(7) CMP(9) dATH%(8) DayHigh(9) DayLow(9) Volume(12)
+        send_to_terminal(
+            "\033[2;1H\033[1;37m"
+            "TICKER      |  Portfolio\xe2\x82\xb9 |   CAGR% |       CMP |   dATH% |   DayHigh |   DayLow |       Volume"
+            "\033[0m");
+
+        // Row 3: separator (97 display chars matches column header width)
+        send_to_terminal("\033[3;1H" + std::string(97, '-'));
+
+        // Rows 4+: data — absolute cursor positioning prevents scroll-induced ghost rows
         for (size_t i = 0; i < g_portfolio.size(); ++i) {
-            send_to_terminal(g_portfolio[i].cached_rendered_string + "\n");
+            std::string row_str = format_portfolio_row_with_colors(g_portfolio[i], g_prev_values[i]);
+            send_to_terminal("\033[" + std::to_string(START_ROW + i) + ";1H" + row_str + "\033[K");
         }
+
+        // Erase everything below the last data row — kills ghost rows from prior sessions
+        send_to_terminal("\033[" + std::to_string(START_ROW + (int)g_portfolio.size()) + ";1H\033[J");
 
         while (g_client_socket >= 0 && g_running) {
             char dump_check;
@@ -306,6 +315,9 @@ int main() {
             if (ret < 0 && errno != EAGAIN && errno != EWOULDBLOCK) break;
             std::this_thread::sleep_for(std::chrono::milliseconds(200));
         }
+
+        // Restore cursor before closing so the user's terminal is not left with a hidden cursor
+        send_to_terminal("\033[?25h");
         close(g_client_socket);
         g_client_socket = -1;
     }

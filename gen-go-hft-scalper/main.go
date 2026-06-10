@@ -152,8 +152,12 @@ func main() {
 					}
 				}
 
-				// Volume delta: larger swings for visible color changes
-				volDelta := int64(r.Intn(100000)-30000) + 15000
+				// Percentage-based delta (±2%, mean 0) — preserves per-stock volume scale
+				volPct := (r.Float64() * 0.04) - 0.02
+				volDelta := int64(float64(stock.Volume) * volPct)
+				if volDelta == 0 {
+					volDelta = 1
+				}
 				if stock.Volume+volDelta > 0 {
 					stock.Volume += volDelta
 				}
