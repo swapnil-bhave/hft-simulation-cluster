@@ -1,0 +1,139 @@
+version: '3.8'
+
+networks:
+  hft-core-mesh:
+    driver: bridge
+
+volumes:
+  hft-kafka-logs:
+  hft-mysql-data:
+
+services:
+  infra-broker-hub:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: hft-kafka-broker
+    ports:
+      - "9094:9092"
+    networks:
+      - hft-core-mesh
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: 'CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT'
+      KAFKA_ADVERTISED_LISTENERS: 'PLAINTEXT://hft-kafka-broker:29092,PLAINTEXT_HOST://localhost:9094'
+      KAFKA_LISTENERS: 'PLAINTEXT://0.0.0.0:29092,CONTROLLER://0.0.0.0:29093,PLAINTEXT_HOST://0.0.0.0:9094'
+      KAFKA_CONTROLLER_QUORUM_VOTERS: '1@hft-kafka-broker:29093'
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_PROCESS_ROLES: 'broker,controller'
+      KAFKA_INTER_BROKER_LISTENER_NAME: 'PLAINTEXT'
+      KAFKA_CONTROLLER_LISTENER_NAMES: 'CONTROLLER'
+      KAFKA_LOG_DIRS: '/var/lib/kafka/data'
+      CLUSTER_ID: 'MkU3OEVBNTcwNTJENDM2Qk'
+    volumes:
+      - hft-kafka-logs:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z localhost 9094 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    restart: on-failure
+
+  mysql-database:
+    image: mysql:8.0
+    container_name: hft-mysql-database
+    environment:
+      MYSQL_ROOT_PASSWORD: root_hft_password
+      MYSQL_DATABASE: hft_historian_db
+    ports:
+      - "3306:3306"
+    networks:
+      - hft-core-mesh
+    volumes:
+      - hft-mysql-data:/var/lib/mysql
+      - ./data/mysql_init:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    restart: on-failure
+
+  engine-cpp-core:
+    build: ./engine-cpp-core
+    container_name: hft-cpp-render-engine
+    ports:
+      - "9999:9999"
+    networks:
+      - hft-core-mesh
+    depends_on:
+      infra-broker-hub:
+        condition: service_healthy
+    volumes:
+      - ./portfolio_bootstrap.json:/app/config/portfolio_bootstrap.json
+    restart: on-failure
+
+  gen-go-hft-scalper:
+    build: ./gen-go-hft-scalper
+    container_name: hft-go-scalper
+    networks:
+      - hft-core-mesh
+    depends_on:
+      infra-broker-hub:
+        condition: service_healthy
+    volumes:
+      - ./portfolio_bootstrap.json:/app/config/portfolio_bootstrap.json
+    restart: on-failure
+
+  gen-rust-darkpool:
+    build: ./gen-rust-darkpool
+    container_name: hft-rust-darkpool
+    networks:
+      - hft-core-mesh
+    depends_on:
+      infra-broker-hub:
+        condition: service_healthy
+    volumes:
+      - ./portfolio_bootstrap.json:/app/config/portfolio_bootstrap.json
+    restart: on-failure
+
+  gen-node-macro-burst:
+    build: ./gen-node-macro-burst
+    container_name: hft-node-burst
+    networks:
+      - hft-core-mesh
+    depends_on:
+      infra-broker-hub:
+        condition: service_healthy
+    volumes:
+      - ./portfolio_bootstrap.json:/app/config/portfolio_bootstrap.json
+    restart: on-failure
+
+  gen-py-whale-algo:
+    build: ./gen-py-whale-algo
+    container_name: hft-python-whale
+    networks:
+      - hft-core-mesh
+    depends_on:
+      infra-broker-hub:
+        condition: service_healthy
+    volumes:
+      - ./portfolio_bootstrap.json:/app/config/portfolio_bootstrap.json
+    restart: on-failure
+
+  service-db-historian:
+    build: ./service-db-historian
+    container_name: hft-db-historian
+    networks:
+      - hft-core-mesh
+    depends_on:
+      infra-broker-hub:
+        condition: service_healthy
+      mysql-database:
+        condition: service_healthy
+    volumes:
+      - ./portfolio_bootstrap.json:/app/config/portfolio_bootstrap.json
+    restart: on-failure

@@ -1,0 +1,19 @@
+# Docker build artifacts
+**/__pycache__/
+**/*.pyc
+
+# Rust build
+gen-rust-darkpool/target/
+
+# Go build
+gen-go-hft-scalper/vendor/
+
+# Node modules
+gen-node-macro-burst/node_modules/
+
+# Claude memory (local only)
+.claude/
+
+# OS
+.DS_Store
+Thumbs.db

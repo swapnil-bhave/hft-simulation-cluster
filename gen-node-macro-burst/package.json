@@ -1,0 +1,9 @@
+{
+  "name": "gen-node-macro-burst",
+  "version": "1.0.0",
+  "description": "HFT Macro Economic Event Simulation Driver Module",
+  "main": "main.js",
+  "dependencies": {
+    "kafkajs": "^2.2.4"
+  }
+}
